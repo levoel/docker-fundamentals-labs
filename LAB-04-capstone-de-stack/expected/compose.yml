@@ -1,0 +1,119 @@
+# LAB-04 — финальная версия compose.yml
+#
+# Запуск:    docker compose up --build --wait
+# С UI:      docker compose --profile debug up --build --wait
+# Проверка:  ./verify.sh
+# Очистка:   docker compose --profile debug down -v
+
+services:
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: lab04-postgres
+    environment:
+      POSTGRES_USER: events
+      POSTGRES_PASSWORD: events
+      POSTGRES_DB: events
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U events -d events"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks: [de-net]
+    restart: unless-stopped
+
+  # ==========================================================================
+  kafka:
+    image: bitnami/kafka:3.8
+    container_name: lab04-kafka
+    environment:
+      KAFKA_CFG_NODE_ID: "0"
+      KAFKA_CFG_PROCESS_ROLES: "controller,broker"
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "0@kafka:9093"
+      KAFKA_CFG_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      ALLOW_PLAINTEXT_LISTENER: "yes"
+    volumes:
+      - kafka-data:/bitnami/kafka
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks: [de-net]
+    restart: unless-stopped
+
+  # ==========================================================================
+  producer:
+    image: lab04-producer:latest
+    container_name: lab04-producer
+    build:
+      context: .
+      dockerfile: producer/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP: "kafka:9092"
+      KAFKA_TOPIC: "user-events"
+      EVENTS_PER_SEC: "5"
+    networks: [de-net]
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # ==========================================================================
+  consumer:
+    image: lab04-consumer:latest
+    container_name: lab04-consumer
+    build:
+      context: .
+      dockerfile: consumer/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP: "kafka:9092"
+      KAFKA_TOPIC: "user-events"
+      KAFKA_GROUP_ID: "de-stack-consumer"
+      POSTGRES_DSN: "postgresql://events:events@postgres:5432/events"
+    networks: [de-net]
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ==========================================================================
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: lab04-kafka-ui
+    profiles: ["debug"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "lab04"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:9092"
+      DYNAMIC_CONFIG_ENABLED: "true"
+    ports:
+      - "8081:8080"
+    networks: [de-net]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  kafka-data:
+
+networks:
+  de-net:
+    driver: bridge

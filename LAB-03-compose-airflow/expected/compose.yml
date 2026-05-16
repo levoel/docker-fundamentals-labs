@@ -1,0 +1,132 @@
+# LAB-03 — финальная версия compose.yml
+#
+# Стенд: Postgres 16 + Airflow 2.10 LocalExecutor (init + webserver + scheduler).
+#
+# Запуск:    docker compose up -d         (первый старт 3-7 минут)
+# Логи:      docker compose logs -f
+# Очистка:   docker compose down -v       (-v удаляет volumes!)
+#
+# Проверка:  ./verify.sh
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.10.3-python3.12
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__FERNET_KEY: "ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg="
+    AIRFLOW__WEBSERVER__SECRET_KEY: "lab03-secret-not-for-prod"
+    AIRFLOW__API__AUTH_BACKENDS: "airflow.api.auth.backend.basic_auth"
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+    AIRFLOW_UID: "${AIRFLOW_UID:-50000}"
+    # Без этого webserver жалуется при запуске
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "True"
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - airflow-logs:/opt/airflow/logs
+  networks:
+    - airflow-net
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # ==========================================================================
+  # Postgres — метаданные Airflow
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: lab03-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - airflow-net
+    restart: unless-stopped
+
+  # ==========================================================================
+  # airflow-init — миграции БД + создание admin пользователя (одноразовый)
+  # ==========================================================================
+  airflow-init:
+    <<: *airflow-common
+    container_name: lab03-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        echo "[init] running airflow db migrate..."
+        airflow db migrate
+        echo "[init] ensuring admin user exists..."
+        airflow users create \
+          --username admin \
+          --password admin \
+          --firstname Lab \
+          --lastname Admin \
+          --role Admin \
+          --email admin@example.com || echo "[init] user already exists, ok"
+        echo "[init] done."
+    restart: "no"
+
+  # ==========================================================================
+  # airflow-webserver — UI на 8080
+  # ==========================================================================
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: lab03-airflow-webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "curl --silent --fail http://localhost:8080/health | grep -q healthy || exit 1"
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ==========================================================================
+  # airflow-scheduler — оркестратор DAG'ов
+  # ==========================================================================
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: lab03-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"'
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  airflow-logs:
+
+networks:
+  airflow-net:
+    driver: bridge

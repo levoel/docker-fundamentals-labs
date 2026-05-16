@@ -1,0 +1,49 @@
+# LAB-02 — пример .dockerignore
+# Переименуй этот файл в .dockerignore (без .template), Docker подхватит его автоматически
+# при следующем `docker build .`
+
+# === VCS ===
+.git
+.gitignore
+.gitattributes
+
+# === Python ===
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv
+venv
+env
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+dist
+build
+
+# === IDE / editor ===
+.vscode
+.idea
+*.swp
+*.swo
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Docker ===
+# Сам Dockerfile нужен для сборки, его НЕ исключаем.
+# Но .dockerignore и docker-compose не нужны внутри образа:
+.dockerignore
+compose.yml
+docker-compose.yml
+
+# === Misc ===
+*.log
+README.md
+hints.md
+verify.sh
+setup.sh
+expected/

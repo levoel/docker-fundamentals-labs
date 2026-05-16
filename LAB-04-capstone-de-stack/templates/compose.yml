@@ -1,0 +1,32 @@
+# LAB-04 — caкас compose.yml для DE-стенда Kafka + Postgres + producer + consumer.
+# Финальная версия лежит в ../expected/compose.yml.
+
+services:
+  # TODO Шаг 2.1: postgres
+  #   - image postgres:16-alpine
+  #   - env: POSTGRES_USER/PASSWORD/DB = events
+  #   - volume postgres-data + bind mount init.sql -> /docker-entrypoint-initdb.d/init.sql:ro
+  #   - healthcheck pg_isready
+  #   - networks: [de-net]
+
+  # TODO Шаг 2.2: kafka (KRaft mode, bitnami/kafka:3.8)
+  #   См. README.md Шаг 2 — там полный блок настроек
+
+  # TODO Шаг 2.3: producer (image lab04-producer:latest)
+  #   - env KAFKA_BOOTSTRAP, KAFKA_TOPIC, EVENTS_PER_SEC
+  #   - depends_on kafka healthy
+
+  # TODO Шаг 2.4: consumer (image lab04-consumer:latest)
+  #   - env KAFKA_BOOTSTRAP, KAFKA_TOPIC, KAFKA_GROUP_ID, POSTGRES_DSN
+  #   - depends_on kafka healthy AND postgres healthy
+
+  # TODO Шаг 2.5 (опционально): kafka-ui под профилем "debug"
+  #   provectuslabs/kafka-ui, port 8081:8080
+
+volumes:
+  postgres-data:
+  kafka-data:
+
+networks:
+  de-net:
+    driver: bridge
